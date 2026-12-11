@@ -17,22 +17,22 @@ THROWS = [
     ("Single 20", "Test1Double20.jpg", "Test1-20.jpg", 20),
     ("Treble 20", "Test1-20.jpg", "Test1Treble20.jpg", 60),
 
-    # Test 2
+
     ("Double 3", "Test2EmptyBoard.jpg", "Test2Double3.jpg", 6),
     ("Single 3", "Test2Double3.jpg", "Test2-3.jpg", 3),
     ("Treble 3", "Test2-3.jpg", "Test2Treble3.jpg", 9),
 
-    # Test 3
+
     ("Double 11", "Test3EmptyBoard.jpg", "Test3Double11.jpg", 22),
     ("Single 11", "Test3Double11.jpg", "Test3-11.jpg", 11),
     ("Treble 11", "Test3-11.jpg", "Test3Treble11.jpg", 33),
 
-    # Test 4
+
     ("Double 6", "Test4EmptyBoard.jpg", "Test4Double6.jpg", 12),
     ("Single 6", "Test4Double6.jpg", "Test4-6.jpg", 6),
     ("Treble 6", "Test4-6.jpg", "Test4Treble6.jpg", 18),
 
-    # Test 5
+
     ("Double 20", "Test5EmptyBoard.jpg", "Test5Double20.jpg", 40),
     ("Bullseye", "Test5Double20.jpg", "Test5Bull.jpg", 50),
     ("Outer bull", "Test5Bull.jpg", "Test5-25.jpg", 25),

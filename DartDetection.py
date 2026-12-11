@@ -12,18 +12,14 @@ def detect_dart(before_image, after_image, show_debug=False):
 
 
 
-
-
-    # Find changes between corresponding pixels.
     difference = cv2.absdiff(before_image, after_image)
     difference_gray = cv2.cvtColor(difference, cv2.COLOR_BGR2GRAY)
 
-    # Keep changes above the threshold as white pixels.
     _, dart_mask = cv2.threshold(
-        difference_gray, 20, 255, cv2.THRESH_BINARY
+        difference_gray, 15, 255, cv2.THRESH_BINARY
     )
 
-    # Preserve the mask before closing for comparison.
+    
     raw_dart_mask = dart_mask.copy()
     # Join small gaps between the barrel and point.
     kernel = np.ones((3, 3), dtype=np.uint8)
@@ -32,12 +28,12 @@ def detect_dart(before_image, after_image, show_debug=False):
     )
 
 
-    # Find outlines of the white shapes in the mask.
+
     contours, _ = cv2.findContours(
         dart_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
     )
 
-    # Draw results on a copy, preserving the after image.
+
     dart_preview = after_image.copy()
 
     if contours:
