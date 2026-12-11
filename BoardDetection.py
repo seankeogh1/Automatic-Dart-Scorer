@@ -2,8 +2,7 @@
 import cv2
 import numpy as np
 
-
-def detect_board(image, show_debug=False):
+def detect_board(image, show_debug=False, *, confirm_on_select=True):
     # Accept an image already loaded and resized by Scoring.py
     if image is None:
         raise ValueError("No board image supplied.")
@@ -346,6 +345,9 @@ def detect_board(image, show_debug=False):
                     "label": "Bullseye"
                 }
             ])
+            if confirm_on_select:
+                testing = True
+                return
 
             # Highlight 20 and display the Start Test button.
             wedge_contours, _ = cv2.findContours(
@@ -377,7 +379,13 @@ def detect_board(image, show_debug=False):
         cv2.setMouseCallback("Board Image", twenty_click)
         cv2.moveWindow("Board Image", 100, 100)
 
-        cv2.waitKey(0)
+        if confirm_on_select:
+            while not testing:
+                if cv2.waitKey(30) == 27:  # Esc cancels
+                    break
+        else:
+            cv2.waitKey(0)
+
         cv2.destroyAllWindows()
 
     # Return detected board information and the last test-click score.
