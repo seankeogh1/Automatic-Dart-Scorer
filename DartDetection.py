@@ -21,38 +21,35 @@ def detect_dart(before_image, after_image, show_debug=False):
 
     
     raw_dart_mask = dart_mask.copy()
-    # Join small gaps between the barrel and point.
+    
     kernel = np.ones((3, 3), dtype=np.uint8)
     dart_mask = cv2.morphologyEx(
         dart_mask, cv2.MORPH_CLOSE, kernel
     )
 
 
-
     contours, _ = cv2.findContours(
         dart_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
     )
+    
 
 
     dart_preview = after_image.copy()
 
     if contours:
-        # Start with the largest changed shape, as in your original code.
+
         dart_contour = max(contours, key=cv2.contourArea)
 
-        # Create a filled mask containing only this shape.
+       
         component_mask = np.zeros_like(dart_mask)
         cv2.drawContours(
             component_mask, [dart_contour], -1, 255, cv2.FILLED
         )
 
-        # Measure how far each white pixel is from the shape's edge.
-        # Thick barrel pixels get larger values than thin cracks.
         thickness = cv2.distanceTransform(
             component_mask, cv2.DIST_L2, 5
         )
 
-        # Prefer thicker pixels when fitting the dart's direction.
         core_y, core_x = np.where(thickness >= 2.0)
 
         if len(core_x) < 10:
@@ -61,8 +58,6 @@ def detect_dart(before_image, after_image, show_debug=False):
         else:
             core_points = np.column_stack((core_x, core_y))
 
-            # Exclude the upper part, which may contain the flight.
-            # Retain the lower 70% of the thick pixels.
             lower_limit = np.percentile(core_points[:, 1], 30)
             fit_points = core_points[
                 core_points[:, 1] >= lower_limit
@@ -79,7 +74,6 @@ def detect_dart(before_image, after_image, show_debug=False):
             direction = np.array([vx, vy], dtype=np.float32)
             origin = np.array([x0, y0], dtype=np.float32)
 
-            # Make the fitted direction point downwards.
             if direction[1] < 0:
                 direction = -direction
 
@@ -88,7 +82,6 @@ def detect_dart(before_image, after_image, show_debug=False):
                 dtype=np.float32
             )
 
-            # Use all boundary pixels for more precise candidate positions.
             detailed_contours, _ = cv2.findContours(
                 component_mask,
                 cv2.RETR_EXTERNAL,
@@ -101,11 +94,9 @@ def detect_dart(before_image, after_image, show_debug=False):
 
             offsets = points.astype(np.float32) - origin
 
-            # Position along the dart and distance from its centreline.
             along = offsets @ direction
             sideways = np.abs(offsets @ perpendicular)
 
-            # Search only near the centreline and beyond the thick core.
             core_along = (fit_points - origin) @ direction
             search_start = np.percentile(core_along, 80)
 
@@ -114,8 +105,6 @@ def detect_dart(before_image, after_image, show_debug=False):
                 (along >= search_start)
             )
 
-            # Existing edges may include cracks and board wires.
-            # These receive a small penalty, not automatic rejection.
             before_gray = cv2.cvtColor(
                 before_image, cv2.COLOR_BGR2GRAY
             )
@@ -138,7 +127,6 @@ def detect_dart(before_image, after_image, show_debug=False):
                 for distance in distances:
                     centre = point + distance * direction
 
-                    # Search a small strip across the dart centreline.
                     samples = (
                         centre[None, :] +
                         np.arange(-1, 2)[:, None] * perpendicular
@@ -177,16 +165,13 @@ def detect_dart(before_image, after_image, show_debug=False):
                     point = points[index].astype(np.float32)
                     px, py = points[index]
 
-                    # Ignore pixels introduced only by morphological closing.
                     if raw_dart_mask[py, px] == 0:
                         continue
 
-                    # A tip should have dart pixels leading towards it.
                     behind_support = sample_support(
                         point, np.arange(-12, 0)
                     )
 
-                    # Ideally, the changed shape ends just after the tip.
                     ahead_support = sample_support(
                         point, np.arange(2, 9)
                     )
@@ -194,7 +179,6 @@ def detect_dart(before_image, after_image, show_debug=False):
                     if behind_support is None or ahead_support is None:
                         continue
 
-                    # Reject candidates with little evidence behind them.
                     if behind_support < 0.50:
                         continue
 
@@ -207,7 +191,6 @@ def detect_dart(before_image, after_image, show_debug=False):
                         1.0 if existing_edges[py, px] else 0.0
                     )
 
-                    # Heuristic score: higher is better.
                     score = (
                         2.0 * behind_support +
                         1.0 * (1.0 - ahead_support) +
@@ -220,7 +203,6 @@ def detect_dart(before_image, after_image, show_debug=False):
                         best_score = score
                         best_point = (int(px), int(py))
 
-            # Show the line fitted through the thicker dart pixels.
             line_start = origin + core_along.min() * direction
             line_end = origin + along.max() * direction
 
@@ -232,7 +214,6 @@ def detect_dart(before_image, after_image, show_debug=False):
                 1
             )
 
-            # Yellow dots show the candidate tip positions.
             for index in candidate_indices:
                 px, py = points[index]
                 cv2.circle(

@@ -348,8 +348,7 @@ def detect_board(image, show_debug=False, *, confirm_on_select=True):
             if confirm_on_select:
                 testing = True
                 return
-
-            # Highlight 20 and display the Start Test button.
+            
             wedge_contours, _ = cv2.findContours(
                 build_wedge(section),
                 cv2.RETR_EXTERNAL,
@@ -373,7 +372,6 @@ def detect_board(image, show_debug=False, *, confirm_on_select=True):
             cv2.imshow("Board Image", display)
             break
 
-    # Open the interactive calibration and testing window.
     if show_debug:
         cv2.imshow("Board Image", img)
         cv2.setMouseCallback("Board Image", twenty_click)
@@ -388,7 +386,6 @@ def detect_board(image, show_debug=False, *, confirm_on_select=True):
 
         cv2.destroyAllWindows()
 
-    # Return detected board information and the last test-click score.
     return {
         "image": clean_image,
         "outer_double": outer_double,
@@ -403,7 +400,6 @@ def detect_board(image, show_debug=False, *, confirm_on_select=True):
     }
   
 def get_score(board, x, y):
-    # Calibration must be completed before scoring.
     if not board["calibrated"]:
         raise ValueError("Select 20 and click Start Test first.")
 

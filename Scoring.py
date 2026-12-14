@@ -16,7 +16,6 @@ def load_images(before_path, after_path):
             "Capture both images at the same camera resolution."
         )
 
-    # Preserve the image size used by your board detection.
     height, width = before.shape[:2]
     scale = min(800 / width, 700 / height)
     size = (int(width * scale), int(height * scale))
@@ -30,11 +29,9 @@ def load_images(before_path, after_path):
 def score_throw(before_path, after_path):
     before, after = load_images(before_path, after_path)
 
-    # Select the outer single 20, click Start Test, then press a key.
     print("Select the outer single 20 section.")
     print("Click Start Test, then press a key to continue.")
 
-    # Calibrate using an unobstructed board image.
     calibration_image = cv2.imread(
         "Images/Before.jpg",
         cv2.IMREAD_COLOR
@@ -56,7 +53,6 @@ def score_throw(before_path, after_path):
             "Select 20 and click Start Test before pressing a key."
         )
 
-    # Find the new dart in the same coordinate system as the board.
     tip = detect_dart(before, after, show_debug=False)
 
     if tip is None:
@@ -68,7 +64,6 @@ def score_throw(before_path, after_path):
     x, y = tip
     score = get_score(board, x, y)
 
-    # Overlay scoring regions on the after image.
     preview = after.copy()
 
     for area in board["scoring_areas"]:
@@ -82,7 +77,6 @@ def score_throw(before_path, after_path):
             preview, contours, -1, (0, 255, 255), 1
         )
 
-    # Mark the detected landing position.
     cv2.circle(preview, (x, y), 5, (0, 0, 255), 2)
 
     cv2.putText(
