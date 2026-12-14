@@ -2,8 +2,28 @@
 import cv2
 import numpy as np
 
+RING_BOUNDARY_OFFSETS = {
+    "outer_double": 2,
+    "inner_double": -2,
+    "outer_treble": 2,
+    "inner_treble": -2,
+    "outer_bull": 2,
+    "inner_bull": 2,
+}
+
+def wedge_dividers(centre_angles, section_edges):
+
+    full_turn = 2 * np.pi
+    next_angles = np.r_[centre_angles[1:], centre_angles[0] + full_turn]
+    next_left_edges = np.r_[section_edges[1:, 0], section_edges[0, 0]]
+    dividers = (
+        centre_angles + section_edges[:, 1] + next_angles + next_left_edges
+    ) / 2
+    valid = (centre_angles < dividers) & (dividers < next_angles)
+    return np.where(valid, dividers, (centre_angles + next_angles) / 2)
+
 def detect_board(image, show_debug=False, *, confirm_on_select=True):
-    # Accept an image already loaded and resized by Scoring.py
+    
     if image is None:
         raise ValueError("No board image supplied.")
 
@@ -22,7 +42,6 @@ def detect_board(image, show_debug=False, *, confirm_on_select=True):
     red_mask = cv2.bitwise_or(red_mask1, red_mask2)
     colour_mask = cv2.bitwise_or(green_mask, red_mask)
 
-    # Close wire gaps and find the main ring boundaries.
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
     board_mask = cv2.morphologyEx(
         colour_mask, cv2.MORPH_CLOSE, kernel
@@ -43,17 +62,7 @@ def detect_board(image, show_debug=False, *, confirm_on_select=True):
         sorted_contours[:4]
     )
 
-    if show_debug:
-        for index, contour in enumerate(sorted_contours[:4]):
-            if len(contour) >= 5:
-                ellipse = cv2.fitEllipse(contour)
-                colour = (
-                    (255, 0, 0) if index % 2 == 0
-                    else (0, 255, 255)
-                )
-                cv2.ellipse(img, ellipse, colour, 2)
 
-    # Find the outer bull inside the inner treble boundary.
     outer_bull_candidates = []
 
     for contour in sorted_contours[4:]:
@@ -74,7 +83,6 @@ def detect_board(image, show_debug=False, *, confirm_on_select=True):
 
     outer_bull = max(outer_bull_candidates, key=cv2.contourArea)
 
-    # Find the red bullseye and use its centre as the board centre.
     red_contours, _ = cv2.findContours(
         red_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE
     )
@@ -98,14 +106,11 @@ def detect_board(image, show_debug=False, *, confirm_on_select=True):
     centre_x, centre_y = inner_bull_ellipse[0]
 
     if show_debug:
-        cv2.drawContours(img, [outer_bull], -1, (255, 0, 0), 2)
-        cv2.ellipse(img, inner_bull_ellipse, (0, 255, 255), 2)
         cv2.circle(
             img, (int(centre_x), int(centre_y)),
             1, (255, 255, 255), -1
         )
 
-    # Helpers for creating filled areas and rings.
     def filled_mask(contour):
         mask = np.zeros(gray.shape, dtype=np.uint8)
         cv2.drawContours(mask, [contour], -1, 255, cv2.FILLED)
@@ -118,7 +123,6 @@ def detect_board(image, show_debug=False, *, confirm_on_select=True):
         )
         return mask
 
-    # Create scoring masks for doubles, trebles and singles.
     double_mask = ring_mask(outer_double, inner_double)
     treble_mask = ring_mask(outer_treble, inner_treble)
     outer_single_mask = ring_mask(inner_double, outer_treble)
@@ -128,7 +132,6 @@ def detect_board(image, show_debug=False, *, confirm_on_select=True):
         outer_single_mask, inner_single_mask
     )
 
-    # Separate the black and white single sections.
     section_kernel = np.ones((3, 3), dtype=np.uint8)
     singles_mask = cv2.erode(
         single_mask, section_kernel, iterations=1
@@ -170,7 +173,6 @@ def detect_board(image, show_debug=False, *, confirm_on_select=True):
         cv2.drawContours(img, white_sections, -1, (255, 255, 0), 1)
         cv2.drawContours(img, black_sections, -1, (255, 0, 255), 1)
 
-    # Use the outer single sections to identify wedge directions.
     outer_sections = []
 
     for section in white_sections + black_sections:
@@ -193,36 +195,97 @@ def detect_board(image, show_debug=False, *, confirm_on_select=True):
 
     outer_sections = sorted(outer_sections, key=section_angle)
 
-    # Build a wedge from a section's side angles, excluding the bull.
-    board_limit = ring_mask(outer_double, outer_bull)
-    pixel_y, pixel_x = np.indices(gray.shape)
+    ring_contours = {
+        "outer_double": outer_double,
+        "inner_double": inner_double,
+        "outer_treble": outer_treble,
+        "inner_treble": inner_treble,
+        "outer_bull": outer_bull,
+        "inner_bull": inner_bull,
+    }
+
+    ring_interiors = {}
+    previous_interior = None
+
+    for index, (name, contour) in enumerate(ring_contours.items()):
+        interior = filled_mask(contour)
+        offset = RING_BOUNDARY_OFFSETS[name]
+
+        if offset:
+            diameter = 2 * abs(offset) + 1
+            wire_kernel = cv2.getStructuringElement(
+                cv2.MORPH_ELLIPSE, (diameter, diameter)
+            )
+            if offset > 0:
+                interior = cv2.dilate(interior, wire_kernel)
+            else:
+                interior = cv2.erode(interior, wire_kernel)
+
+        if previous_interior is not None:
+            interior = cv2.bitwise_and(interior, previous_interior)
+
+        ring_interiors[name] = interior
+        previous_interior = interior
+
+        boundaries, _ = cv2.findContours(
+            interior, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE
+        )
+        if not boundaries:
+            raise ValueError(f"{name} disappeared. Reduce its wire offset.")
+
+        ring_contours[name] = max(boundaries, key=cv2.contourArea)
+
+        if show_debug:
+            colour = (255, 0, 0) if index % 2 == 0 else (0, 255, 255)
+            cv2.drawContours(img, [ring_contours[name]], -1, colour, 1)
+
+    outer_double = ring_contours["outer_double"]
+    inner_double = ring_contours["inner_double"]
+    outer_treble = ring_contours["outer_treble"]
+    inner_treble = ring_contours["inner_treble"]
+
+    def scoring_ring(outer, inner):
+        return cv2.subtract(ring_interiors[outer], ring_interiors[inner])
+
+    double_mask = scoring_ring("outer_double", "inner_double")
+    treble_mask = scoring_ring("outer_treble", "inner_treble")
+    single_mask = cv2.bitwise_or(
+        scoring_ring("inner_double", "outer_treble"),
+        scoring_ring("inner_treble", "outer_bull")
+    )
+    board_limit = scoring_ring("outer_double", "outer_bull")
+
+    if len(outer_sections) == 20:
+        centre_angles = np.array([
+            section_angle(section) for section in outer_sections
+        ])
+        section_edges = []
+
+        for section, angle in zip(outer_sections, centre_angles):
+            points = section.reshape(-1, 2)
+            angles = np.arctan2(points[:, 1] - centre_y, points[:, 0] - centre_x)
+            relative_angles = (angles - angle + np.pi) % (2 * np.pi) - np.pi
+            section_edges.append((relative_angles.min(), relative_angles.max()))
+
+        dividers = wedge_dividers(centre_angles, np.array(section_edges))
+        pixel_y, pixel_x = np.indices(gray.shape)
+        pixel_angles = np.arctan2(pixel_y - centre_y, pixel_x - centre_x)
+        first_divider = dividers[-1] - 2 * np.pi
+        angles_from_first_divider = (pixel_angles - first_divider) % (2 * np.pi)
+
+        wedge_indices = np.searchsorted(
+            dividers[:-1] - first_divider,
+            angles_from_first_divider,
+            side="right"
+        )
+        section_indices = {
+            id(section): index for index, section in enumerate(outer_sections)
+        }
 
     def build_wedge(section):
-        points = section.reshape(-1, 2)
-        reference_angle = section_angle(section)
-
-        angles = np.arctan2(
-            points[:, 1] - centre_y,
-            points[:, 0] - centre_x
-        )
-        angles = (
-            angles - reference_angle + np.pi
-        ) % (2 * np.pi) - np.pi
-
-        pixel_angles = np.arctan2(
-            pixel_y - centre_y,
-            pixel_x - centre_x
-        )
-        pixel_angles = (
-            pixel_angles - reference_angle + np.pi
-        ) % (2 * np.pi) - np.pi
-
-        wedge_mask = (
-            (pixel_angles >= angles.min()) &
-            (pixel_angles <= angles.max())
-        ).astype(np.uint8) * 255
-
-        return cv2.bitwise_and(wedge_mask, board_limit)
+        return np.where(
+            wedge_indices == section_indices[id(section)], board_limit, 0
+        ).astype(np.uint8)
 
     board_numbers = [
         20, 1, 18, 4, 13, 6, 10, 15, 2, 17,
@@ -235,7 +298,6 @@ def detect_board(image, show_debug=False, *, confirm_on_select=True):
     testing = False
     test_click = None
 
-    # Select 20 for calibration, then score test clicks.
     def twenty_click(event, x, y, flags, param):
         nonlocal twenty_selected, testing, test_click
 
@@ -271,7 +333,6 @@ def detect_board(image, show_debug=False, *, confirm_on_select=True):
             if cv2.pointPolygonTest(section, (x, y), False) < 0:
                 continue
 
-            # Number the detected sections clockwise from the selected 20.
             if len(outer_sections) != 20:
                 print(
                     f"Detected {len(outer_sections)} outer sections; "
@@ -306,7 +367,6 @@ def detect_board(image, show_debug=False, *, confirm_on_select=True):
                         "label": label
                     })
 
-                # Position each number just outside the double ring.
                 label_angle = section_angle(scoring_section)
                 boundary_points = outer_double.reshape(-1, 2)
 
@@ -332,15 +392,14 @@ def detect_board(image, show_debug=False, *, confirm_on_select=True):
                     (0, 255, 255), 1, cv2.LINE_AA
                 )
 
-            # Add the outer bull and bullseye scoring areas.
             scoring_areas.extend([
                 {
-                    "mask": ring_mask(outer_bull, inner_bull),
+                    "mask": scoring_ring("outer_bull", "inner_bull"),
                     "score": 25,
                     "label": "Outer bull"
                 },
                 {
-                    "mask": filled_mask(inner_bull),
+                    "mask": ring_interiors["inner_bull"],
                     "score": 50,
                     "label": "Bullseye"
                 }
@@ -379,7 +438,7 @@ def detect_board(image, show_debug=False, *, confirm_on_select=True):
 
         if confirm_on_select:
             while not testing:
-                if cv2.waitKey(30) == 27:  # Esc cancels
+                if cv2.waitKey(30) == 27:  
                     break
         else:
             cv2.waitKey(0)
@@ -409,7 +468,6 @@ def get_score(board, x, y):
     if not (0 <= x < width and 0 <= y < height):
         raise ValueError("Dart coordinates are outside the image.")
 
-    # Find the scoring mask containing the dart tip.
     for area in board["scoring_areas"]:
         if area["mask"][y, x] != 0:
             return area["score"]
